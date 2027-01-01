@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Арена: Базар</title>
+<meta name="claude:search" content="Шутер для телефона вид сверху на карте Базар: песчаный восточный городок с глиняными домами, ящиками и пальмами. Левым пальцем двигаешься, правым целишься, три вида оружия, цветные скины, ник question над персонажем. Стены блокируют пули и врагов.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>
+:root{--bg:#2a1d14;--text:#fff7e6;box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text)}
+canvas{display:block;width:100%;height:100%}
+#hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 12px) 18px 0;font-size:22px;font-weight:700;pointer-events:none;text-shadow:0 2px 4px rgba(0,0,0,.7)}
+#msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:rgba(42,29,20,.86)}
+#msg h1{font-size:40px;margin:0 0 6px}
+#msg p{margin:4px 0;font-size:17px;max-width:300px;line-height:1.4}
+#msg button{margin-top:22px;font-weight:700;font-size:20px;font-family:inherit;padding:14px 36px;border:0;border-radius:12px;background:#f2c14e;color:#2a1d14}
+#msg .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;justify-content:center}
+#msg .row button{margin:0;font-size:15px;padding:9px 14px;background:#4a3524;color:#fff7e6;border:2px solid transparent}
+#msg .row button.on{border-color:#f2c14e}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><span id="sc">0</span><span id="hp"></span></div>
+<div id="msg"><h1 id="t">Базар</h1><p id="d">Левым пальцем двигайся, правым целься и стреляй. Стены и ящики защищают от врагов и от пуль.</p><div class="row" id="wr"></div><div class="row" id="sr"></div><button id="b">Играть</button></div>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const WW=1400,WH=1400,NAME='question';
+const WALLS=[[120,120,300,220],[560,80,280,180],[980,140,260,260],[620,560,60,160],[760,560,60,160],[240,520,40,360],[1120,500,40,380],[160,980,320,200],[600,1020,200,60],[600,1160,200,60],[980,960,260,240]];
+const CRATES=[[450,440,40,40],[900,420,40,40],[500,820,40,40],[880,860,40,40],[690,380,50,50],[700,900,50,50],[1000,700,40,40],[360,720,40,40]];
+const PALMS=[[90,420],[1300,420],[520,640],[900,660],[90,860],[1300,860],[480,1300],[920,1300],[700,200]];
+const SPAWNS=[[60,60],[1340,60],[60,1340],[1340,1340],[700,40],[700,1360]];
+const R=WALLS.concat(CRATES);
+let W,H,dpr,S=1,cx=0,cy=0;
+function fit(){dpr=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;S=Math.min(W,H)/480}
+addEventListener('resize',fit);fit();
+let best=0;try{best=+localStorage.getItem('arena_best')||0}catch(e){}
+let P,bullets,foes,score,wave,spawnT,running=false,fireT;
+const sticks={move:null,aim:null},keys={};let mouse=null;
+function hit(x,y,r){for(const[a,b,w,h]of R)if(x>a-r&&x<a+w+r&&y>b-r&&y<b+h+r)return true;return false}
+function move(o,dx,dy,r){if(!hit(o.x+dx,o.y,r))o.x+=dx;if(!hit(o.x,o.y+dy,r))o.y+=dy;o.x=Math.max(r,Math.min(WW-r,o.x));o.y=Math.max(r,Math.min(WH-r,o.y))}
+function start(){P={x:700,y:780,hp:5,inv:0};bullets=[];foes=[];score=0;wave=1;spawnT=0;fireT=0;running=true;document.getElementById('msg').style.display='none'}
+function over(){running=false;if(score>best){best=score;try{localStorage.setItem('arena_best',best)}catch(e){}}
+document.getElementById('t').textContent='Конец игры';
+document.getElementById('d').textContent='Счёт: '+score+'. Рекорд: '+best+'.';
+document.getElementById('b').textContent='Ещё раз';document.getElementById('msg').style.display='flex'}
+document.getElementById('b').onclick=start;
+const WEAPONS=[{n:'Пистолет',rate:.16,sp:620,n_:1,spread:0,life:1},{n:'Дробовик',rate:.55,sp:560,n_:5,spread:.5,life:.4},{n:'Автомат',rate:.08,sp:700,n_:1,spread:.12,life:.9}];
+const SKINS=[{n:'Золото',c:'#f2c14e'},{n:'Мята',c:'#5ee0b0'},{n:'Фиолет',c:'#b48cff'}];
+let wi=0,si=0;
+function pick(id,arr,get,set){const el=document.getElementById(id);el.innerHTML='';arr.forEach((o,i)=>{const b=document.createElement('button');b.textContent=o.n;if(i===get())b.className='on';b.onclick=()=>{set(i);pick(id,arr,get,set)};el.appendChild(b)})}
+pick('wr',WEAPONS,()=>wi,i=>wi=i);pick('sr',SKINS,()=>si,i=>si=i);
+function touch(e){e.preventDefault();for(const t of e.changedTouches){
+ if(e.type==='touchstart'){const k=t.clientX<W/2?'move':'aim';if(!sticks[k])sticks[k]={id:t.identifier,x0:t.clientX,y0:t.clientY,x:t.clientX,y:t.clientY}}
+ for(const k in sticks){const s=sticks[k];if(s&&s.id===t.identifier){if(e.type==='touchend'||e.type==='touchcancel')sticks[k]=null;else{s.x=t.clientX;s.y=t.clientY}}}}}
+['touchstart','touchmove','touchend','touchcancel'].forEach(n=>cv.addEventListener(n,touch,{passive:false}));
+addEventListener('keydown',e=>keys[e.key.toLowerCase()]=1);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
+cv.addEventListener('mousedown',e=>mouse={x:e.clientX,y:e.clientY});
+cv.addEventListener('mousemove',e=>{if(mouse)mouse={x:e.clientX,y:e.clientY}});
+addEventListener('mouseup',()=>mouse=null);
+function vec(s,max){if(!s)return null;let dx=s.x-s.x0,dy=s.y-s.y0,d=Math.hypot(dx,dy);if(d<8)return null;return{x:dx/d,y:dy/d,m:Math.min(d,max)/max}}
+function cam(){cx=Math.max(0,Math.min(WW-W/S,P.x-W/S/2));cy=Math.max(0,Math.min(WH-H/S,P.y-H/S/2))}
+function update(dt){
+ cam();
+ let mx=0,my=0;const m=vec(sticks.move,50);
+ if(m){mx=m.x*m.m;my=m.y*m.m}
+ if(keys.a||keys.arrowleft)mx-=1;if(keys.d||keys.arrowright)mx+=1;if(keys.w||keys.arrowup)my-=1;if(keys.s||keys.arrowdown)my+=1;
+ const l=Math.hypot(mx,my);if(l>1){mx/=l;my/=l}
+ move(P,mx*230*dt,my*230*dt,12);
+ let a=vec(sticks.aim,40);
+ if(!a&&mouse){const dx=mouse.x/S+cx-P.x,dy=mouse.y/S+cy-P.y,d=Math.hypot(dx,dy)||1;a={x:dx/d,y:dy/d}}
+ fireT-=dt;
+ if(a&&fireT<=0){const w=WEAPONS[wi];fireT=w.rate;for(let k=0;k<w.n_;k++){const an=Math.atan2(a.y,a.x)+(w.n_>1?(k/(w.n_-1)-.5)*w.spread:(Math.random()-.5)*w.spread);bullets.push({x:P.x,y:P.y,vx:Math.cos(an)*w.sp,vy:Math.sin(an)*w.sp,life:w.life})}}
+ for(const b of bullets){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;if(hit(b.x,b.y,0))b.life=0}
+ bullets=bullets.filter(b=>b.life>0);
+ spawnT-=dt;
+ if(spawnT<=0){spawnT=Math.max(0.35,1.2-wave*0.07);const s=SPAWNS[Math.floor(Math.random()*SPAWNS.length)],big=Math.random()<0.15;
+  foes.push({x:s[0],y:s[1],hp:big?3:1,r:big?20:12,sp:(big?55:80)+wave*7})}
+ for(const f of foes){const dx=P.x-f.x,dy=P.y-f.y,d=Math.hypot(dx,dy)||1;move(f,dx/d*f.sp*dt,dy/d*f.sp*dt,f.r*.8);
+  for(const b of bullets)if(b.life>0&&Math.hypot(b.x-f.x,b.y-f.y)<f.r+4){b.life=0;f.hp--;if(f.hp<=0){f.dead=1;score+=f.r>15?30:10;wave=1+Math.floor(score/150)}}
+  if(!f.dead&&P.inv<=0&&d<f.r+12){P.hp--;P.inv=1;f.dead=1;if(P.hp<=0)over()}}
+ foes=foes.filter(f=>!f.dead);P.inv-=dt;
+ document.getElementById('sc').textContent=score;
+ document.getElementById('hp').textContent='❤'.repeat(Math.max(0,P.hp));
+}
+function ball(x,y,r,c){g.fillStyle=c;g.strokeStyle='rgba(30,18,8,.75)';g.lineWidth=2;g.beginPath();g.arc(x,y,r,0,7);g.fill();g.stroke()}
+function draw(){
+ g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#2a1d14';g.fillRect(0,0,W,H);
+ if(!P)cx=cy=0;else cam();
+ g.setTransform(dpr*S,0,0,dpr*S,-cx*S*dpr,-cy*S*dpr);
+ g.fillStyle='#dcbd82';g.fillRect(0,0,WW,WH);
+ g.strokeStyle='#cfae6e';g.lineWidth=2;g.beginPath();
+ for(let x=0;x<=WW;x+=70){g.moveTo(x,0);g.lineTo(x,WH)}for(let y=0;y<=WH;y+=70){g.moveTo(0,y);g.lineTo(WW,y)}g.stroke();
+ g.fillStyle='#c9a263';g.fillRect(0,640,WW,120);g.fillRect(640,0,120,WH);
+ g.strokeStyle='#8a5e34';g.lineWidth=14;g.strokeRect(0,0,WW,WH);
+ for(const[x,y]of PALMS){g.fillStyle='rgba(60,40,20,.25)';g.beginPath();g.arc(x+6,y+8,26,0,7);g.fill();g.fillStyle='#4e8a4a';g.beginPath();g.arc(x,y,24,0,7);g.fill();g.fillStyle='#6fae5f';g.beginPath();g.arc(x,y,12,0,7);g.fill()}
+ for(const[x,y,w,h]of WALLS){g.fillStyle='rgba(60,40,20,.3)';g.fillRect(x+8,y+10,w,h);g.fillStyle='#9a5238';g.fillRect(x,y,w,h);g.fillStyle='#c4755a';g.fillRect(x+8,y+8,w-16,h-16);g.fillStyle='#2f8f8b';g.fillRect(x+8,y+h-22,Math.min(70,w-16),10)}
+ for(const[x,y,w,h]of CRATES){g.fillStyle='rgba(60,40,20,.3)';g.fillRect(x+5,y+6,w,h);g.fillStyle='#8a5a2b';g.fillRect(x,y,w,h);g.strokeStyle='#5c3a18';g.lineWidth=3;g.strokeRect(x,y,w,h);g.beginPath();g.moveTo(x,y);g.lineTo(x+w,y+h);g.moveTo(x+w,y);g.lineTo(x,y+h);g.stroke()}
+ if(P){
+  for(const b of bullets)ball(b.x,b.y,4,'#fff7e6');
+  for(const f of foes)ball(f.x,f.y,f.r,'#ff5a5f');
+  if(P.inv<=0||Math.floor(P.inv*10)%2){ball(P.x,P.y,12,SKINS[si].c)}
+  g.fillStyle='#2a1d14';g.font='bold 13px system-ui,sans-serif';g.textAlign='center';g.fillText(NAME,P.x,P.y-20);
+ }
+ g.setTransform(dpr,0,0,dpr,0,0);
+ g.strokeStyle='rgba(255,247,230,.5)';g.lineWidth=2;
+ for(const k in sticks){const s=sticks[k];if(s){g.beginPath();g.arc(s.x0,s.y0,40,0,7);g.stroke();g.fillStyle='rgba(255,247,230,.4)';g.beginPath();g.arc(s.x,s.y,18,0,7);g.fill()}}
+}
+let last=performance.now();
+function loop(n){const dt=Math.min(0.05,(n-last)/1000);last=n;if(running)update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
